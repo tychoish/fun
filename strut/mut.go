@@ -908,7 +908,7 @@ func (mut *Mutable) copyExtend(b []byte) {
 	n := mut.Len()
 	if len(b) > mut.Cap()-n {
 		target := max(n+len(b), mut.Cap()*copyExtendGrowthFactor)
-		mut.Grow(target - mut.Cap())
+		mut.Grow(target - n)
 	}
 	*mut = (*mut)[:n+len(b)]
 	copy((*mut)[n:], b)
@@ -921,7 +921,7 @@ func (mut *Mutable) copyExtendString(s string) {
 	n := mut.Len()
 	if len(s) > mut.Cap()-n {
 		target := max(n+len(s), mut.Cap()*copyExtendGrowthFactor)
-		mut.Grow(target - mut.Cap())
+		mut.Grow(target - n)
 	}
 	*mut = (*mut)[:n+len(s)]
 	copy((*mut)[n:], s)
