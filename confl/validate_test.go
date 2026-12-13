@@ -771,3 +771,55 @@ func TestBindFlags_unexported_narg_field(t *testing.T) {
 // selectSubcommand is tested indirectly through the subcommand parse error
 // tests. The flag.ErrHelp path would call os.Exit(0) which is not testable
 // without subprocess techniques.
+
+// ── alias and Subcommander validation ────────────────────────────────────────
+func Test_Validate_alias_and_spec_errors(t *testing.T) {
+	t.Parallel()
+	type badTag struct {
+		X int `flag:"x" alias:"y"`
+	}
+	type emptyAlias struct {
+		A extraLeaf `cmd:"a" alias:"b,"`
+	}
+	type collide struct {
+		A extraLeaf `cmd:"a" alias:"b"`
+		B extraLeaf `cmd:"b"`
+	}
+	type dupAlias struct {
+		A extraLeaf `cmd:"a" alias:"z"`
+		B extraLeaf `cmd:"b" alias:"z"`
+	}
+	type selfAlias struct {
+		A extraLeaf `cmd:"a" alias:"a"`
+	}
+	one := func(s SubcommandSpec) *extraPlain { return &extraPlain{spec: []SubcommandSpec{s}} }
+	for name, cfg := range map[string]any{
+		"alias on flag":      &badTag{},
+		"empty alias":        &emptyAlias{},
+		"name collision":     &collide{},
+		"alias collision":    &dupAlias{},
+		"alias is own name":  &selfAlias{},
+		"unknown target":     &extraAliased{aliases: map[string]string{"x": "nope"}},
+		"alias hits name":    &extraAliased{aliases: map[string]string{"static": "static"}},
+		"empty name":         one(SubcommandSpec{Cmd: &extraLeaf{}}),
+		"nil cmd":            one(SubcommandSpec{Name: "n"}),
+		"non-pointer":        one(SubcommandSpec{Name: "n", Cmd: extraValCmd{}}),
+		"duplicate specs":    &extraPlain{spec: []SubcommandSpec{{Name: "n", Cmd: &extraLeaf{}}, {Name: "n", Cmd: &extraLeaf{}}}},
+		"spec alias clash":   &extraPlain{spec: []SubcommandSpec{{Name: "n", Cmd: &extraLeaf{}}, {Name: "m", Aliases: []string{"n"}, Cmd: &extraLeaf{}}}},
+		"bad dynamic struct": one(SubcommandSpec{Name: "n", Cmd: &extraBadCmd{}}),
+		"bad nested static": &struct {
+			A struct {
+				B int `cmd:"b"`
+			} `cmd:"a"`
+		}{},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.ErrorIs(t, Validate(cfg), ErrInvalidSpecification)
+		})
+	}
+}
+
+func Test_Subcommander_rest_conflict(t *testing.T) {
+	t.Parallel()
+	assert.ErrorIs(t, Validate(&extraRest{}), ErrInvalidSpecification)
+}

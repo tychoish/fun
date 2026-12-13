@@ -54,7 +54,10 @@ type SubcommandSpec struct {
 }
 
 // Subcommander is implemented by command structs that supply subcommands at
-// run time. They are combined with the struct's cmd: fields.
+// run time. They are combined with the struct's cmd: fields. Subcommands may be
+// called several times while parsing, validating, and printing usage, so it
+// should be cheap and return equivalent specs each time; the Cmd of the spec
+// selected by the parse is the one that receives the flags.
 type Subcommander interface {
 	Subcommands() []SubcommandSpec
 }
@@ -156,8 +159,9 @@ func subcommandDefs(val reflect.Value) ([]subcommandDef, error) {
 			}
 		}
 		if al, ok := reflect.TypeAssert[Aliaser](val.Addr()); ok {
-			for _, alias := range slices.Sorted(maps.Keys(al.CommandAliases())) {
-				target := al.CommandAliases()[alias]
+			aliases := al.CommandAliases()
+			for _, alias := range slices.Sorted(maps.Keys(aliases)) {
+				target := aliases[alias]
 				i := slices.IndexFunc(defs, func(d subcommandDef) bool { return d.name == target })
 				if i < 0 {
 					return nil, ers.Wrapf(ErrInvalidSpecification,
