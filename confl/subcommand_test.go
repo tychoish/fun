@@ -700,7 +700,7 @@ func Test_help_subcommand_invalid_nested_specification(t *testing.T) {
 	}
 }
 
-// ── aliases, Subcommander, nested help, explicit parsing ─────────────────────
+// ── aliases, Subcommander, nested help, explicit parsing ─────────────────────.
 type extraLeaf struct {
 	Target string `flag:"target"`
 }
@@ -708,14 +708,14 @@ type extraLeaf struct {
 func (*extraLeaf) Run(context.Context) error { return nil }
 
 type extraMid struct {
-	Name string    `flag:"name" help:"mid name"`
-	Leaf extraLeaf `cmd:"leaf" alias:"l, lf" help:"the leaf"`
+	Name string    `flag:"name"   help:"mid name"`
+	Leaf extraLeaf `alias:"l, lf" cmd:"leaf"      help:"the leaf"`
 }
 
 func (*extraMid) Run(context.Context) error { return nil }
 
 type extraTop struct {
-	Mid extraMid `cmd:"mid" alias:"m" help:"the mid"`
+	Mid extraMid `alias:"m" cmd:"mid" help:"the mid"`
 }
 
 func captureFS(name string, eh flag.ErrorHandling) (*flag.FlagSet, *strings.Builder) {
@@ -847,7 +847,7 @@ func (a *extraAliased) CommandAliases() map[string]string { return a.aliases }
 func Test_subcommandDefs_runtime_errors(t *testing.T) {
 	t.Parallel()
 	type aliasNoCmd struct {
-		X int `flag:"x" alias:"y"`
+		X int `alias:"y" flag:"x"`
 	}
 	type flagAndCmd struct {
 		A extraLeaf `cmd:"a" flag:"a"`
@@ -911,7 +911,7 @@ type extraValCmd struct{}
 func (extraValCmd) Run(context.Context) error { return nil }
 
 type extraBadCmd struct {
-	X int `flag:"x" default:"nope"`
+	X int `default:"nope" flag:"x"`
 }
 
 func (*extraBadCmd) Run(context.Context) error { return nil }

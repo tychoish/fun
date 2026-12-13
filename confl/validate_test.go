@@ -772,25 +772,25 @@ func TestBindFlags_unexported_narg_field(t *testing.T) {
 // tests. The flag.ErrHelp path would call os.Exit(0) which is not testable
 // without subprocess techniques.
 
-// ── alias and Subcommander validation ────────────────────────────────────────
+// ── alias and Subcommander validation ────────────────────────────────────────.
 func Test_Validate_alias_and_spec_errors(t *testing.T) {
 	t.Parallel()
 	type badTag struct {
-		X int `flag:"x" alias:"y"`
+		X int `alias:"y" flag:"x"`
 	}
 	type emptyAlias struct {
-		A extraLeaf `cmd:"a" alias:"b,"`
+		A extraLeaf `alias:"b," cmd:"a"`
 	}
 	type collide struct {
-		A extraLeaf `cmd:"a" alias:"b"`
+		A extraLeaf `alias:"b" cmd:"a"`
 		B extraLeaf `cmd:"b"`
 	}
 	type dupAlias struct {
-		A extraLeaf `cmd:"a" alias:"z"`
-		B extraLeaf `cmd:"b" alias:"z"`
+		A extraLeaf `alias:"z" cmd:"a"`
+		B extraLeaf `alias:"z" cmd:"b"`
 	}
 	type selfAlias struct {
-		A extraLeaf `cmd:"a" alias:"a"`
+		A extraLeaf `alias:"a" cmd:"a"`
 	}
 	one := func(s SubcommandSpec) *extraPlain { return &extraPlain{spec: []SubcommandSpec{s}} }
 	for name, cfg := range map[string]any{
