@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/tychoish/fun/assert"
@@ -202,6 +203,11 @@ func TestHelpers(t *testing.T) {
 			// Queue should be empty and closed
 			check.Equal(t, 0, queue.Len())
 		})
+		t.Run("ShutdownTimeout", func(t *testing.T) {
+			testWorkerPoolShutdownTimeout(t, func(queue *pubsub.Queue[fnx.Worker]) *Service {
+				return WorkerPool(queue, wpa.WorkerGroupConfNumWorkers(1))
+			})
+		})
 	})
 
 	t.Run("HandlerWorkerPool", func(t *testing.T) {
@@ -261,6 +267,17 @@ func TestHelpers(t *testing.T) {
 			}
 			assert.NotError(t, ctx.Err())
 		})
+		t.Run("ShutdownTimeout", func(t *testing.T) {
+			observed := make(chan error, 1)
+			testWorkerPoolShutdownTimeout(t, func(queue *pubsub.Queue[fnx.Worker]) *Service {
+				return WorkerPoolWithErrorHandler(
+					queue,
+					func(err error) { observed <- err },
+					wpa.WorkerGroupConfNumWorkers(1),
+				)
+			})
+			assert.NotError(t, <-observed)
+		})
 	})
 
 	t.Run("Broker", func(t *testing.T) {
@@ -284,6 +301,38 @@ func TestHelpers(t *testing.T) {
 
 		check.NotError(t, broker.Send(ctx, 42))
 		fnx.WaitChannel(sig).Run(ctx)
+	})
+}
+
+func testWorkerPoolShutdownTimeout(t *testing.T, makePool func(*pubsub.Queue[fnx.Worker]) *Service) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		queue := pubsub.NewUnlimitedQueue[fnx.Worker]()
+
+		started := make(chan struct{})
+		release := make(chan struct{})
+		assert.NotError(t, queue.Push(func(context.Context) error {
+			close(started)
+			<-release
+			return nil
+		}))
+		assert.NotError(t, queue.Push(func(context.Context) error {
+			return nil
+		}))
+
+		srv := makePool(queue)
+		assert.NotError(t, srv.Start(t.Context()))
+		<-started
+
+		// Shutdown waits 30s (instant under synctest) and returns the
+		// drain timeout error while the second item remains queued.
+		err := srv.Shutdown()
+		assert.Error(t, err)
+		assert.ErrorIs(t, err, context.DeadlineExceeded)
+
+		assert.NotError(t, queue.Close())
+		close(release)
+		assert.NotError(t, srv.Wait())
 	})
 }
 
