@@ -136,6 +136,23 @@ func Test_Subcommander_mixed(t *testing.T) {
 	assert.NotError(t, Validate(c))
 }
 
+// extraPlain supplies dynamic subcommands and has no Aliaser.
+type extraPlain struct {
+	spec []SubcommandSpec
+}
+
+func (*extraPlain) Run(context.Context) error       { return nil }
+func (p *extraPlain) Subcommands() []SubcommandSpec { return p.spec }
+
+// extraAliased maps aliases to targets.
+type extraAliased struct {
+	Static  extraLeaf `cmd:"static"`
+	aliases map[string]string
+}
+
+func (*extraAliased) Run(context.Context) error           { return nil }
+func (a *extraAliased) CommandAliases() map[string]string { return a.aliases }
+
 func Test_Validate_alias_and_spec_errors(t *testing.T) {
 	t.Parallel()
 	type badTag struct {
@@ -152,27 +169,96 @@ func Test_Validate_alias_and_spec_errors(t *testing.T) {
 		A extraLeaf `cmd:"a" alias:"z"`
 		B extraLeaf `cmd:"b" alias:"z"`
 	}
+	type selfAlias struct {
+		A extraLeaf `cmd:"a" alias:"a"`
+	}
+	one := func(s SubcommandSpec) *extraPlain { return &extraPlain{spec: []SubcommandSpec{s}} }
 	for name, cfg := range map[string]any{
-		"alias on flag":   &badTag{},
-		"empty alias":     &emptyAlias{},
-		"name collision":  &collide{},
-		"alias collision": &dupAlias{},
-		"unknown target":  &extraDyn{},
-		"empty name":      &extraDyn{spec: []SubcommandSpec{{Cmd: &extraLeaf{}}}},
-		"nil cmd":         &extraDyn{spec: []SubcommandSpec{{Name: "n"}}},
-		"non-pointer":     &extraDyn{spec: []SubcommandSpec{{Name: "n", Cmd: extraValCmd{}}}},
-		"dyn collides":    &extraDyn{spec: []SubcommandSpec{{Name: "static", Cmd: &extraLeaf{}}}},
-		"bad dyn struct":  &extraDyn{spec: []SubcommandSpec{{Name: "n", Cmd: &extraBadCmd{}}}},
+		"alias on flag":      &badTag{},
+		"empty alias":        &emptyAlias{},
+		"name collision":     &collide{},
+		"alias collision":    &dupAlias{},
+		"alias is own name":  &selfAlias{},
+		"unknown target":     &extraAliased{aliases: map[string]string{"x": "nope"}},
+		"alias hits name":    &extraAliased{aliases: map[string]string{"static": "static"}},
+		"empty name":         one(SubcommandSpec{Cmd: &extraLeaf{}}),
+		"nil cmd":            one(SubcommandSpec{Name: "n"}),
+		"non-pointer":        one(SubcommandSpec{Name: "n", Cmd: extraValCmd{}}),
+		"duplicate specs":    &extraPlain{spec: []SubcommandSpec{{Name: "n", Cmd: &extraLeaf{}}, {Name: "n", Cmd: &extraLeaf{}}}},
+		"spec alias clash":   &extraPlain{spec: []SubcommandSpec{{Name: "n", Cmd: &extraLeaf{}}, {Name: "m", Aliases: []string{"n"}, Cmd: &extraLeaf{}}}},
+		"bad dynamic struct": one(SubcommandSpec{Name: "n", Cmd: &extraBadCmd{}}),
+		"bad nested static": &struct {
+			A struct {
+				B int `cmd:"b"`
+			} `cmd:"a"`
+		}{},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if name == "unknown target" {
-				// CommandAliases of extraDyn names "dyn", which is absent.
-				assert.ErrorIs(t, Validate(cfg), ErrInvalidSpecification)
-				return
-			}
 			assert.ErrorIs(t, Validate(cfg), ErrInvalidSpecification)
 		})
 	}
+}
+
+func Test_subcommandDefs_runtime_errors(t *testing.T) {
+	t.Parallel()
+	type aliasNoCmd struct {
+		X int `flag:"x" alias:"y"`
+	}
+	type flagAndCmd struct {
+		A extraLeaf `cmd:"a" flag:"a"`
+	}
+	type notStruct struct {
+		A int `cmd:"a"`
+	}
+	type unexported struct {
+		a extraLeaf `cmd:"a"`
+	}
+	for name, cfg := range map[string]any{
+		"alias without cmd": &aliasNoCmd{},
+		"flag and cmd":      &flagAndCmd{},
+		"not a struct":      &notStruct{},
+		"unexported":        &unexported{},
+		"rest and cmd":      &extraRest{},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fs, _ := captureFS("prog", flag.ContinueOnError)
+			_, err := DispatchArgs(fs, cfg, nil)
+			assert.ErrorIs(t, err, ErrInvalidSpecification)
+			fs, _ = captureFS("prog", flag.ContinueOnError)
+			_, err = ParseCommandArgs(fs, cfg, nil)
+			assert.ErrorIs(t, err, ErrInvalidSpecification)
+		})
+	}
+	// spec Cmd that is not a Commander is rejected by ParseCommandArgs.
+	fs, _ := captureFS("prog", flag.ContinueOnError)
+	_, err := ParseCommandArgs(fs, &extraPlain{spec: []SubcommandSpec{{Name: "n", Cmd: extraNoRun{}}}}, nil)
+	assert.ErrorIs(t, err, ErrInvalidSpecification)
+}
+
+type extraNoRun struct{}
+
+func (extraNoRun) Run(context.Context) error { return nil }
+
+func Test_spec_aliases_are_trimmed(t *testing.T) {
+	t.Parallel()
+	c := &extraPlain{spec: []SubcommandSpec{{Name: "n", Aliases: []string{" a ", "", "  "}, Cmd: &extraLeaf{}}}}
+	fs, _ := captureFS("prog", flag.ContinueOnError)
+	cmd, err := ParseCommandArgs(fs, c, []string{"a", "-target=t"})
+	assert.NotError(t, err)
+	assert.Equal(t, cmd.(*extraLeaf).Target, "t")
+}
+
+func Test_no_subcommand_and_unknown(t *testing.T) {
+	t.Parallel()
+	fs, _ := captureFS("prog", flag.ContinueOnError)
+	_, err := DispatchArgs(fs, &extraTop{}, nil)
+	assert.ErrorIs(t, err, ErrDispatchNoSelection)
+	fs, _ = captureFS("prog", flag.ContinueOnError)
+	_, err = DispatchArgs(fs, &extraTop{}, []string{"nope"})
+	assert.ErrorIs(t, err, ErrInvalidInput)
+	fs, _ = captureFS("prog", flag.ContinueOnError)
+	_, err = DispatchArgs(fs, &extraTop{}, []string{"mid", "nope"})
+	assert.ErrorIs(t, err, ErrInvalidInput) // mid has subcommands, so "nope" must name one
 }
 
 type extraValCmd struct{}

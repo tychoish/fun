@@ -13,6 +13,7 @@
 //   - narg:"rest"      collect all remaining positional args into a slice field
 //   - narg:"until"     collect args until the next flag (requires flag:)
 //   - cmd:"name"       declare a subcommand field (use ParseCommand or Dispatch)
+//   - alias:"a,b"      alternative names of a cmd: subcommand; requires cmd:
 //   - format:"layout"  Go reference-time layout string for time.Time fields
 //   - enum:"a,b,c"     restrict a named string or integer field to the listed names
 //   - case-sensitive:"true"  match enum names exactly; requires enum:
@@ -139,9 +140,24 @@
 //
 // An alias:"a,b" tag on a cmd: field gives the subcommand alternative names,
 // as does Aliaser (a map of alias to subcommand name) on the parent struct.
-// A struct that implements Subcommander adds subcommands built at run time,
-// described by SubcommandSpec, to its cmd: fields. A name or alias used twice
-// among the subcommands of one command is ErrInvalidSpecification.
+// Aliases select the subcommand in "prog alias" and "prog help alias", and
+// usage lists them as "name (a, b)". A name or alias used twice among the
+// subcommands of one command is ErrInvalidSpecification.
+//
+//	type CLI struct {
+//	    Run RunCmd `cmd:"run" alias:"r,exec" help:"run a task"`
+//	}
+//
+// A struct that implements Subcommander adds subcommands built at run time to
+// its cmd: fields. Each SubcommandSpec carries a pointer to the struct that
+// receives the flags, so the caller reads the result from it:
+//
+//	func (c *CLI) Subcommands() []confl.SubcommandSpec {
+//	    return []confl.SubcommandSpec{{Name: "plug", Aliases: []string{"p"}, Cmd: &c.Plug}}
+//	}
+//
+// Validate checks aliases, collisions and specs, including those of dynamic
+// subcommands. Subcommands nest at most 32 levels deep.
 //
 // # Composing multiple config owners
 //
