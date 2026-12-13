@@ -646,14 +646,14 @@ func Test_enum_edgeCases(t *testing.T) {
 			Run enumRunCmd `cmd:"run"`
 		}
 		var c cfg
-		cmd, err := conflagureCmd(newTestFS(), &c, []string{"run", "-level=warn"})
+		cmd, err := ParseCommandArgs(newTestFS(), &c, []string{"run", "-level=warn"})
 		assert.NotError(t, err)
 		assert.True(t, cmd != nil)
 		assert.Equal(t, c.Run.Level, enumWarn)
 
 		fs := newTestFS()
 		fs.SetOutput(&bytes.Buffer{})
-		_, err = conflagureCmd(fs, &cfg{}, []string{"run", "-level=loud"})
+		_, err = ParseCommandArgs(fs, &cfg{}, []string{"run", "-level=loud"})
 		assert.Error(t, err)
 		assert.Substring(t, err.Error(), "must be one of debug, info, warn")
 	})

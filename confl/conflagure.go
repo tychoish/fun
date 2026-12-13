@@ -267,7 +267,7 @@ func Parse(cfg any) error {
 // identify the selected subcommand. Subcommand types need not implement
 // Commander; use ParseCommand to require that guarantee.
 func Dispatch(cfg any) (any, error) {
-	return dispatch(flag.CommandLine, cfg, commandLineArgs())
+	return DispatchArgs(flag.CommandLine, cfg, commandLineArgs())
 }
 
 // ParseCommand parses global flags and selects a subcommand, returning it as a
@@ -276,19 +276,5 @@ func Dispatch(cfg any) (any, error) {
 // Commander, ParseCommand returns cfg. ParseCommand returns ErrDispatchNoSelection
 // when no subcommand is named and cfg does not implement Commander.
 func ParseCommand(cfg any) (Commander, error) {
-	return conflagureCmd(flag.CommandLine, cfg, commandLineArgs())
-}
-
-// ParseCommandArgs is ParseCommand for an explicit FlagSet and argument list.
-// It reads neither os.Args nor flag.CommandLine, so independent parses can run
-// concurrently. A help request (-help) returns flag.ErrHelp, unless fs was
-// created with flag.ExitOnError, in which case the process exits with status 0.
-func ParseCommandArgs(fs *flag.FlagSet, cfg any, args []string) (Commander, error) {
-	return conflagureCmd(fs, cfg, args)
-}
-
-// DispatchArgs is Dispatch for an explicit FlagSet and argument list, with the
-// help handling of ParseCommandArgs.
-func DispatchArgs(fs *flag.FlagSet, cfg any, args []string) (any, error) {
-	return dispatch(fs, cfg, args)
+	return ParseCommandArgs(flag.CommandLine, cfg, commandLineArgs())
 }

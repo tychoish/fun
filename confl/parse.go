@@ -104,7 +104,7 @@ func unwrapConf(conf any) (reflect.Value, error) {
 
 // parseAndCheck binds flags from val onto fs, parses args, and validates
 // required fields. It is the common parse/validate sequence shared by
-// conflagure, dispatch, and conflagureCmd.
+// conflagure, dispatch, and ParseCommandArgs.
 func parseAndCheck(fs *flag.FlagSet, val reflect.Value, args []string) error {
 	if err := bindFlags(fs, val, "", 0); err != nil {
 		return err

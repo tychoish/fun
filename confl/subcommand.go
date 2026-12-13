@@ -258,7 +258,7 @@ func installNestedUsage(fs *flag.FlagSet, val reflect.Value) {
 }
 
 // validateCommanders checks that every subcommand entry implements Commander,
-// recursing into nested subcommand structs. Used by conflagureCmd/ParseCommand
+// recursing into nested subcommand structs. Used by ParseCommandArgs
 // to enforce the Commander contract at all levels.
 func validateCommanders(entries []subcommandEntry) error {
 	return validateCommandersDepth(entries, 0)
@@ -346,10 +346,15 @@ func selectSubcommand(entries []subcommandEntry, remaining []string, exitOnHelp 
 	return matched.val.Addr().Interface(), nil
 }
 
-// dispatch performs a full two-phase parse: global flags then subcommand
+// DispatchArgs parses args against fs and cfg: global flags, then subcommand
 // selection. It returns the selected subcommand struct pointer as any, or
-// (nil, nil) when no subcommand was selected.
-func dispatch(fs *flag.FlagSet, conf any, args []string) (any, error) {
+// ErrDispatchNoSelection when no subcommand was named. Subcommand types need
+// not implement Commander.
+//
+// It reads neither os.Args nor flag.CommandLine, so independent parses can run
+// concurrently. A help request returns flag.ErrHelp, unless fs was created with
+// flag.ExitOnError, in which case the process exits with status 0.
+func DispatchArgs(fs *flag.FlagSet, conf any, args []string) (any, error) {
 	val, err := unwrapConf(conf)
 	if err != nil {
 		return nil, err
@@ -458,15 +463,17 @@ func writeEntries(fs *flag.FlagSet, entries []subcommandEntry, prefix string) er
 	return nil
 }
 
-// conflagureCmd performs the full two-phase parse: global flags then subcommand
-// selection and flag parsing. It installs a custom Usage function on fs that
-// lists registered subcommands when there are any. All cmd: fields must
-// implement Commander; an error is returned if any do not.
+// ParseCommandArgs parses args against fs and cfg: global flags, then
+// subcommand selection and flag parsing, returning the selected subcommand as a
+// Commander. Every cmd: field must implement Commander. When no subcommand is
+// named and cfg itself implements Commander it returns cfg; otherwise it
+// returns ErrDispatchNoSelection. It installs a Usage function on fs that lists
+// the subcommands.
 //
-// conflagureCmd is validate → dispatch → cast: it validates the Commander
-// contract, installs the Usage function, delegates parsing to dispatch, then
-// casts the result to Commander.
-func conflagureCmd(fs *flag.FlagSet, conf any, args []string) (Commander, error) {
+// It reads neither os.Args nor flag.CommandLine, so independent parses can run
+// concurrently. A help request returns flag.ErrHelp, unless fs was created with
+// flag.ExitOnError, in which case the process exits with status 0.
+func ParseCommandArgs(fs *flag.FlagSet, conf any, args []string) (Commander, error) {
 	val, err := unwrapConf(conf)
 	if err != nil {
 		return nil, err
@@ -494,7 +501,7 @@ func conflagureCmd(fs *flag.FlagSet, conf any, args []string) (Commander, error)
 		}
 	}
 
-	result, err := dispatch(fs, conf, args)
+	result, err := DispatchArgs(fs, conf, args)
 	if err != nil {
 		if errors.Is(err, ErrDispatchNoSelection) {
 			// No subcommand named; return root Commander if conf implements it.

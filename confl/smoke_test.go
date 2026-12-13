@@ -15,7 +15,7 @@ package confl
 //   9.  Nested structs (anonymous embedding, flat namespace)
 //  10.  Namespaced nested structs (flag:"ns" prefix → -ns.field)
 //  11.  flag.Value interface (custom type implementing Set/String)
-//  12.  Subcommands via dispatch and conflagureCmd
+//  12.  Subcommands via dispatch and ParseCommandArgs
 //  13.  -- terminator (stops flag parsing; remaining args go into narg:"rest" field)
 //  14.  narg:"rest" positional collection
 //  15.  Error cases: unknown flag, bad value type, duplicate flag, required missing
@@ -1271,7 +1271,7 @@ func TestSmoke_FlagValueInterface_extra(t *testing.T) {
 	})
 }
 
-// ── 12. Subcommands via dispatch and conflagureCmd ────────────────────────────
+// ── 12. Subcommands via dispatch and ParseCommandArgs ────────────────────────────
 
 // smokeDeployCmd and smokeRollbackCmd are separate from the existing testDeployCmd
 // to keep these smoke tests self-contained.
@@ -1373,7 +1373,7 @@ func TestSmoke_Subcommands_conflagureCmd(t *testing.T) {
 	for tt := range slices.Values(tests) {
 		t.Run(tt.name, func(t *testing.T) {
 			var c cfg
-			cmd, err := conflagureCmd(newTestFS(), &c, tt.args)
+			cmd, err := ParseCommandArgs(newTestFS(), &c, tt.args)
 			if tt.err != nil {
 				if !errors.Is(err, tt.err) {
 					t.Fatalf("err = %v, want errors.Is %v", err, tt.err)
@@ -1434,7 +1434,7 @@ func TestSmoke_Subcommands_dispatch(t *testing.T) {
 	for tt := range slices.Values(tests) {
 		t.Run(tt.name, func(t *testing.T) {
 			var c cfg
-			result, err := dispatch(newTestFS(), &c, tt.args)
+			result, err := DispatchArgs(newTestFS(), &c, tt.args)
 			if tt.err != nil {
 				if !errors.Is(err, tt.err) {
 					t.Fatalf("err = %v, want errors.Is %v", err, tt.err)
@@ -1463,7 +1463,7 @@ func TestSmoke_Subcommands_NoSubcommandNamed(t *testing.T) {
 	}
 
 	var c cfg
-	_, err := conflagureCmd(newTestFS(), &c, nil)
+	_, err := ParseCommandArgs(newTestFS(), &c, nil)
 	if !errors.Is(err, ErrDispatchNoSelection) {
 		t.Fatalf("err = %v, want ErrDispatchNoSelection", err)
 	}

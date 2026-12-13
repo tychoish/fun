@@ -1235,7 +1235,7 @@ func Test_narg_invalid_spec_errors(t *testing.T) {
 			Deploy sub      `cmd:"deploy"`
 		}
 		var c cfg
-		_, err := dispatch(newTestFS(), &c, nil)
+		_, err := DispatchArgs(newTestFS(), &c, nil)
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidSpecification)
 	})
@@ -1287,7 +1287,7 @@ func Test_narg_rest_in_subcommand(t *testing.T) {
 	for tt := range slices.Values(tests) {
 		t.Run(tt.name, func(t *testing.T) {
 			var c cfg
-			result, err := dispatch(newTestFS(), &c, tt.args)
+			result, err := DispatchArgs(newTestFS(), &c, tt.args)
 			assert.NotError(t, err)
 			got, ok := result.(*sub)
 			assert.True(t, ok)
@@ -1310,7 +1310,7 @@ func Test_narg_until_in_subcommand(t *testing.T) {
 
 	var c cfg
 	args := []string{"deploy", "-files", "a.txt", "b.txt", "-output", "out.txt"}
-	result, err := dispatch(newTestFS(), &c, args)
+	result, err := DispatchArgs(newTestFS(), &c, args)
 	assert.NotError(t, err)
 	got, ok := result.(*sub)
 	assert.True(t, ok)
@@ -1329,7 +1329,7 @@ func Test_narg_rest_required_in_subcommand_empty(t *testing.T) {
 	}
 
 	var c cfg
-	_, err := dispatch(newTestFS(), &c, []string{"deploy"})
+	_, err := DispatchArgs(newTestFS(), &c, []string{"deploy"})
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, ErrInvalidInput)
 }
@@ -1581,7 +1581,7 @@ func Test_dispatch_subcommand_rest_parse_error(t *testing.T) {
 		Calc    intCmd `cmd:"calc"`
 	}
 	var c cfg
-	_, err := dispatch(newTestFS(), &c, []string{"calc", "notanint"})
+	_, err := DispatchArgs(newTestFS(), &c, []string{"calc", "notanint"})
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, ErrInvalidInput)
 }

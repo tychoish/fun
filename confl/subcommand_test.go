@@ -14,7 +14,7 @@ import (
 	"github.com/tychoish/fun/assert"
 )
 
-// ── conflagureCmd: basic dispatch ─────────────────────────────────────────────
+// ── ParseCommandArgs: basic dispatch ─────────────────────────────────────────────
 
 func Test_conflagureCmd_basic_dispatch(t *testing.T) {
 	t.Parallel()
@@ -55,7 +55,7 @@ func Test_conflagureCmd_basic_dispatch(t *testing.T) {
 	for tt := range slices.Values(tests) {
 		t.Run(tt.name, func(t *testing.T) {
 			var c cfg
-			cmd, err := conflagureCmd(newTestFS(), &c, tt.args)
+			cmd, err := ParseCommandArgs(newTestFS(), &c, tt.args)
 			assert.NotError(t, err)
 			assert.True(t, cmd != nil)
 			switch tt.wantCmd {
@@ -81,7 +81,7 @@ func Test_conflagureCmd_no_subcommand_optional(t *testing.T) {
 	}
 
 	var c cfg
-	_, err := conflagureCmd(newTestFS(), &c, []string{"-verbose"})
+	_, err := ParseCommandArgs(newTestFS(), &c, []string{"-verbose"})
 	assert.ErrorIs(t, err, ErrDispatchNoSelection)
 	assert.True(t, c.Verbose)
 }
@@ -90,7 +90,7 @@ func Test_conflagureCmd_root_commander(t *testing.T) {
 	t.Parallel()
 
 	var c testRootCfg
-	cmd, err := conflagureCmd(newTestFS(), &c, []string{"-verbose"})
+	cmd, err := ParseCommandArgs(newTestFS(), &c, []string{"-verbose"})
 	assert.NotError(t, err)
 	assert.True(t, cmd != nil)
 	_, ok := cmd.(*testRootCfg)
@@ -106,7 +106,7 @@ func Test_conflagureCmd_no_subcommand_named(t *testing.T) {
 	}
 
 	var c cfg
-	_, err := conflagureCmd(newTestFS(), &c, nil)
+	_, err := ParseCommandArgs(newTestFS(), &c, nil)
 	assert.ErrorIs(t, err, ErrDispatchNoSelection)
 }
 
@@ -118,7 +118,7 @@ func Test_conflagureCmd_unknown_subcommand(t *testing.T) {
 	}
 
 	var c cfg
-	_, err := conflagureCmd(newTestFS(), &c, []string{"bogus"})
+	_, err := ParseCommandArgs(newTestFS(), &c, []string{"bogus"})
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, ErrInvalidInput)
 }
@@ -131,7 +131,7 @@ func Test_conflagureCmd_subcommand_required_flag_missing(t *testing.T) {
 	}
 
 	var c cfg
-	_, err := conflagureCmd(newTestFS(), &c, []string{"deploy"})
+	_, err := ParseCommandArgs(newTestFS(), &c, []string{"deploy"})
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, ErrInvalidInput)
 }
@@ -144,7 +144,7 @@ func Test_conflagureCmd_subcommand_short_alias(t *testing.T) {
 	}
 
 	var c cfg
-	_, err := conflagureCmd(newTestFS(), &c, []string{"deploy", "-target=prod", "-n"})
+	_, err := ParseCommandArgs(newTestFS(), &c, []string{"deploy", "-target=prod", "-n"})
 	assert.NotError(t, err)
 	assert.True(t, c.Deploy.DryRun)
 }
@@ -153,18 +153,18 @@ func Test_conflagureCmd_conf_errors(t *testing.T) {
 	t.Parallel()
 
 	t.Run("nil conf", func(t *testing.T) {
-		_, err := conflagureCmd(newTestFS(), nil, nil)
+		_, err := ParseCommandArgs(newTestFS(), nil, nil)
 		assert.Error(t, err)
 	})
 
 	t.Run("non-pointer conf", func(t *testing.T) {
 		type cfg struct{ X string }
-		_, err := conflagureCmd(newTestFS(), cfg{}, nil)
+		_, err := ParseCommandArgs(newTestFS(), cfg{}, nil)
 		assert.Error(t, err)
 	})
 }
 
-// ── conflagureCmd: usage closure ──────────────────────────────────────────────
+// ── ParseCommandArgs: usage closure ──────────────────────────────────────────────
 
 func Test_conflagureCmd_usage_closure(t *testing.T) {
 	t.Parallel()
@@ -177,7 +177,7 @@ func Test_conflagureCmd_usage_closure(t *testing.T) {
 		fs := newTestFS()
 		fs.SetOutput(io.Discard)
 		var c cfg
-		_, err := conflagureCmd(fs, &c, []string{"-unknown-flag"})
+		_, err := ParseCommandArgs(fs, &c, []string{"-unknown-flag"})
 		assert.Error(t, err)
 	})
 
@@ -189,7 +189,7 @@ func Test_conflagureCmd_usage_closure(t *testing.T) {
 		fs.Usage = nil
 		fs.SetOutput(io.Discard)
 		var c cfg
-		_, err := conflagureCmd(fs, &c, []string{"-unknown-flag"})
+		_, err := ParseCommandArgs(fs, &c, []string{"-unknown-flag"})
 		assert.Error(t, err)
 	})
 
@@ -202,13 +202,13 @@ func Test_conflagureCmd_usage_closure(t *testing.T) {
 		customUsageCalled := false
 		fs.Usage = func() { customUsageCalled = true }
 		var c cfg
-		_, err := conflagureCmd(fs, &c, []string{"-unknown-flag"})
+		_, err := ParseCommandArgs(fs, &c, []string{"-unknown-flag"})
 		assert.Error(t, err)
 		assert.True(t, customUsageCalled)
 	})
 }
 
-// ── conflagureCmd: error paths ────────────────────────────────────────────────
+// ── ParseCommandArgs: error paths ────────────────────────────────────────────────
 
 func Test_conflagureCmd_global_required_error(t *testing.T) {
 	t.Parallel()
@@ -219,7 +219,7 @@ func Test_conflagureCmd_global_required_error(t *testing.T) {
 	}
 
 	var c cfg
-	_, err := conflagureCmd(newTestFS(), &c, nil)
+	_, err := ParseCommandArgs(newTestFS(), &c, nil)
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, ErrInvalidInput)
 }
@@ -232,7 +232,7 @@ func Test_conflagureCmd_errors(t *testing.T) {
 			Deploy testDeployCmd `cmd:"deploy" flag:"deploy"`
 		}
 		var c cfg
-		_, err := conflagureCmd(newTestFS(), &c, nil)
+		_, err := ParseCommandArgs(newTestFS(), &c, nil)
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidSpecification)
 	})
@@ -243,7 +243,7 @@ func Test_conflagureCmd_errors(t *testing.T) {
 			Deploy  testDeployCmd `cmd:"deploy"`
 		}
 		var c cfg
-		_, err := conflagureCmd(newTestFS(), &c, nil)
+		_, err := ParseCommandArgs(newTestFS(), &c, nil)
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidSpecification)
 	})
@@ -254,7 +254,7 @@ func Test_conflagureCmd_errors(t *testing.T) {
 			Deploy   testDeployCmd `cmd:"deploy"`
 		}
 		var c cfg
-		_, err := conflagureCmd(newTestFS(), &c, nil)
+		_, err := ParseCommandArgs(newTestFS(), &c, nil)
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidInput)
 	})
@@ -266,12 +266,12 @@ func Test_conflagureCmd_errors(t *testing.T) {
 		fs := newTestFS()
 		fs.SetOutput(io.Discard)
 		var c cfg
-		_, err := conflagureCmd(fs, &c, []string{"deploy", "-unknown-subcmd-flag"})
+		_, err := ParseCommandArgs(fs, &c, []string{"deploy", "-unknown-subcmd-flag"})
 		assert.Error(t, err)
 	})
 }
 
-// ── conflagureCmd: no commander ───────────────────────────────────────────────
+// ── ParseCommandArgs: no commander ───────────────────────────────────────────────
 
 func Test_conflagureCmd_no_commander(t *testing.T) {
 	t.Parallel()
@@ -283,12 +283,12 @@ func Test_conflagureCmd_no_commander(t *testing.T) {
 		Deploy notCmd `cmd:"deploy"`
 	}
 	var c cfg
-	_, err := conflagureCmd(newTestFS(), &c, nil)
+	_, err := ParseCommandArgs(newTestFS(), &c, nil)
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, ErrInvalidSpecification)
 }
 
-// ── conflagureCmd: nested subcommands ─────────────────────────────────────────
+// ── ParseCommandArgs: nested subcommands ─────────────────────────────────────────
 
 func Test_conflagureCmd_nested_subcommand(t *testing.T) {
 	t.Parallel()
@@ -298,7 +298,7 @@ func Test_conflagureCmd_nested_subcommand(t *testing.T) {
 		Deploy  testCmdWithNestedCmd `cmd:"deploy"`
 	}
 	var c cfg
-	cmd, err := conflagureCmd(newTestFS(), &c, []string{"deploy", "sub", "-target=prod"})
+	cmd, err := ParseCommandArgs(newTestFS(), &c, []string{"deploy", "sub", "-target=prod"})
 	assert.NotError(t, err)
 	_, ok := cmd.(*testDeployCmd)
 	assert.True(t, ok)
@@ -406,7 +406,7 @@ func Test_validateCommanders_recursive_err(t *testing.T) {
 		Mid testL2WithDeepBadSub `cmd:"mid"`
 	}
 	var c cfg
-	_, err := conflagureCmd(newTestFS(), &c, nil)
+	_, err := ParseCommandArgs(newTestFS(), &c, nil)
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, ErrInvalidSpecification)
 }
@@ -417,13 +417,13 @@ func Test_dispatch_conf_errors(t *testing.T) {
 	t.Parallel()
 
 	t.Run("nil conf", func(t *testing.T) {
-		_, err := dispatch(newTestFS(), nil, nil)
+		_, err := DispatchArgs(newTestFS(), nil, nil)
 		assert.Error(t, err)
 	})
 
 	t.Run("non-pointer conf", func(t *testing.T) {
 		type cfg struct{ X string }
-		_, err := dispatch(newTestFS(), cfg{}, nil)
+		_, err := DispatchArgs(newTestFS(), cfg{}, nil)
 		assert.Error(t, err)
 	})
 
@@ -432,7 +432,7 @@ func Test_dispatch_conf_errors(t *testing.T) {
 			X string `flag:"x"`
 		}
 		var c cfg
-		_, err := dispatch(newTestFS(), &c, nil)
+		_, err := DispatchArgs(newTestFS(), &c, nil)
 		assert.ErrorIs(t, err, ErrDispatchNoSelection)
 	})
 }
@@ -445,7 +445,7 @@ func Test_dispatch_errors(t *testing.T) {
 			Deploy testDeployCmd `cmd:"deploy" flag:"deploy"`
 		}
 		var c cfg
-		_, err := dispatch(newTestFS(), &c, nil)
+		_, err := DispatchArgs(newTestFS(), &c, nil)
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidSpecification)
 	})
@@ -460,7 +460,7 @@ func Test_dispatch_errors(t *testing.T) {
 		var c cfg
 		fs := newTestFS()
 		fs.SetOutput(io.Discard)
-		_, err := dispatch(fs, &c, []string{"-no-such-flag"})
+		_, err := DispatchArgs(fs, &c, []string{"-no-such-flag"})
 		assert.Error(t, err)
 	})
 
@@ -472,7 +472,7 @@ func Test_dispatch_errors(t *testing.T) {
 			Deploy sub `cmd:"deploy"`
 		}
 		var c cfg
-		_, err := dispatch(newTestFS(), &c, []string{"nosuchcmd"})
+		_, err := DispatchArgs(newTestFS(), &c, []string{"nosuchcmd"})
 		assert.Error(t, err)
 		assert.ErrorIs(t, err, ErrInvalidInput)
 	})
@@ -487,7 +487,7 @@ func Test_selectSubcommand_inner_collectSubcommands_err(t *testing.T) {
 		Deploy testFlagAndCmdField `cmd:"deploy"`
 	}
 	var c cfg
-	_, err := dispatch(newTestFS(), &c, []string{"deploy"})
+	_, err := DispatchArgs(newTestFS(), &c, []string{"deploy"})
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, ErrInvalidSpecification)
 }
@@ -499,7 +499,7 @@ func Test_selectSubcommand_recursive_unknown_subcommand(t *testing.T) {
 		Deploy testCmdWithNestedCmd `cmd:"deploy"`
 	}
 	var c cfg
-	_, err := dispatch(newTestFS(), &c, []string{"deploy", "bogus"})
+	_, err := DispatchArgs(newTestFS(), &c, []string{"deploy", "bogus"})
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, ErrInvalidInput)
 }
@@ -542,7 +542,7 @@ func runCommand(t *testing.T, name string, conf any, args ...string) (string, er
 	var out strings.Builder
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(&out)
-	cmd, err := conflagureCmd(fs, conf, args)
+	cmd, err := ParseCommandArgs(fs, conf, args)
 	assert.NotError(t, err)
 	err = cmd.Run(t.Context())
 	return out.String(), err
@@ -613,7 +613,7 @@ func Test_help_subcommand_user_defined(t *testing.T) {
 		Help testDeployCmd `cmd:"help"`
 	}
 	var c cfg
-	cmd, err := conflagureCmd(newTestFS(), &c, []string{"help", "-target=x"})
+	cmd, err := ParseCommandArgs(newTestFS(), &c, []string{"help", "-target=x"})
 	assert.NotError(t, err)
 	_, ok := cmd.(*testDeployCmd)
 	assert.True(t, ok)
@@ -629,7 +629,7 @@ func Test_help_subcommand_absent_without_subcommands(t *testing.T) {
 	entries, err := collectSubcommands(reflectVal(&cfg{}), newTestFS())
 	assert.NotError(t, err)
 	assert.Equal(t, len(entries), 0)
-	_, err = dispatch(newTestFS(), &cfg{}, []string{"help"})
+	_, err = DispatchArgs(newTestFS(), &cfg{}, []string{"help"})
 	assert.ErrorIs(t, err, ErrDispatchNoSelection)
 }
 
@@ -693,7 +693,7 @@ func Test_help_subcommand_invalid_nested_specification(t *testing.T) {
 	for tt := range slices.Values(tests) {
 		fs := newTestFS()
 		fs.SetOutput(io.Discard)
-		cmd, err := dispatch(fs, tt.conf, tt.args)
+		cmd, err := DispatchArgs(fs, tt.conf, tt.args)
 		assert.NotError(t, err)
 		err = cmd.(Commander).Run(t.Context())
 		assert.ErrorIs(t, err, ErrInvalidSpecification)
