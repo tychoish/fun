@@ -91,14 +91,30 @@ func hasSubcommands(t reflect.Type) bool {
 // its Subcommander. Aliases from alias: tags, AliasResolver and the specs are
 // merged. It binds nothing and reports every specification error.
 func subcommandDefs(val reflect.Value) ([]subcommandDef, error) {
+	defs, err := fieldDefs(val)
+	if err != nil {
+		return nil, err
+	}
+	if val.CanAddr() {
+		if defs, err = appendSpecDefs(defs, val.Addr()); err != nil {
+			return nil, err
+		}
+		if defs, err = applyAliasResolver(defs, val.Addr()); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkNarg(val.Type(), defs); err != nil {
+		return nil, err
+	}
+	return defs, checkNames(defs)
+}
+
+// fieldDefs returns the subcommands declared by the cmd: fields of val.
+func fieldDefs(val reflect.Value) ([]subcommandDef, error) {
 	t := val.Type()
-	var restFieldName string
 	var defs []subcommandDef
 	for i := range t.NumField() {
 		field := t.Field(i)
-		if field.Tag.Get("narg") == "rest" {
-			restFieldName = field.Name
-		}
 		aliasTag, hasAlias := field.Tag.Lookup("alias")
 		name := field.Tag.Get("cmd")
 		if name == "" {
@@ -135,60 +151,86 @@ func subcommandDefs(val reflect.Value) ([]subcommandDef, error) {
 		}
 		defs = append(defs, def)
 	}
+	return defs, nil
+}
 
-	if val.CanAddr() {
-		if sc, ok := reflect.TypeAssert[Subcommander](val.Addr()); ok {
-			for _, spec := range sc.Subcommands() {
-				if spec.Name == "" {
-					return nil, ers.Wrap(ErrInvalidSpecification, "subcommand spec has an empty name")
-				}
-				if spec.Cmd == nil {
-					return nil, ers.Wrapf(ErrInvalidSpecification, "subcommand spec %q has a nil Cmd", spec.Name)
-				}
-				cval, err := unwrapConf(spec.Cmd)
-				if err != nil {
-					return nil, ers.Wrapf(err, "subcommand spec %q", spec.Name)
-				}
-				def := subcommandDef{name: spec.Name, help: spec.Help, val: cval, dynamic: true}
-				for _, a := range spec.Aliases {
-					if a = strings.TrimSpace(a); a != "" {
-						def.aliases = append(def.aliases, a)
-					}
-				}
-				defs = append(defs, def)
+// appendSpecDefs adds the specs of ptr, when it is a Subcommander, to defs.
+func appendSpecDefs(defs []subcommandDef, ptr reflect.Value) ([]subcommandDef, error) {
+	sc, ok := reflect.TypeAssert[Subcommander](ptr)
+	if !ok {
+		return defs, nil
+	}
+	for _, spec := range sc.Subcommands() {
+		if spec.Name == "" {
+			return nil, ers.Wrap(ErrInvalidSpecification, "subcommand spec has an empty name")
+		}
+		if spec.Cmd == nil {
+			return nil, ers.Wrapf(ErrInvalidSpecification, "subcommand spec %q has a nil Cmd", spec.Name)
+		}
+		cval, err := unwrapConf(spec.Cmd)
+		if err != nil {
+			return nil, ers.Wrapf(err, "subcommand spec %q", spec.Name)
+		}
+		def := subcommandDef{name: spec.Name, help: spec.Help, val: cval, dynamic: true}
+		for _, a := range spec.Aliases {
+			if a = strings.TrimSpace(a); a != "" {
+				def.aliases = append(def.aliases, a)
 			}
 		}
-		if al, ok := reflect.TypeAssert[AliasResolver](val.Addr()); ok {
-			aliases := al.CommandAliases()
-			for _, alias := range slices.Sorted(maps.Keys(aliases)) {
-				target := aliases[alias]
-				i := slices.IndexFunc(defs, func(d subcommandDef) bool { return d.name == target })
-				if i < 0 {
-					return nil, ers.Wrapf(ErrInvalidSpecification,
-						"alias %q refers to unknown subcommand %q", alias, target)
-				}
-				defs[i].aliases = append(defs[i].aliases, alias)
-			}
+		defs = append(defs, def)
+	}
+	return defs, nil
+}
+
+// applyAliasResolver adds the aliases of ptr, when it is an AliasResolver, to
+// the subcommands of defs they name.
+func applyAliasResolver(defs []subcommandDef, ptr reflect.Value) ([]subcommandDef, error) {
+	al, ok := reflect.TypeAssert[AliasResolver](ptr)
+	if !ok {
+		return defs, nil
+	}
+	aliases := al.CommandAliases()
+	for _, alias := range slices.Sorted(maps.Keys(aliases)) {
+		target := aliases[alias]
+		i := slices.IndexFunc(defs, func(d subcommandDef) bool { return d.name == target })
+		if i < 0 {
+			return nil, ers.Wrapf(ErrInvalidSpecification,
+				"alias %q refers to unknown subcommand %q", alias, target)
+		}
+		defs[i].aliases = append(defs[i].aliases, alias)
+	}
+	return defs, nil
+}
+
+// checkNarg rejects a narg:"rest" field in a struct of type t that has
+// subcommands, since the rest of the arguments would name one.
+func checkNarg(t reflect.Type, defs []subcommandDef) error {
+	if len(defs) == 0 {
+		return nil
+	}
+	for f := range t.Fields() {
+		if f.Tag.Get("narg") == "rest" {
+			return ers.Wrapf(ErrInvalidSpecification,
+				"field %q has narg:\"rest\" but struct also has cmd: fields; they are incompatible",
+				f.Name)
 		}
 	}
+	return nil
+}
 
-	if restFieldName != "" && len(defs) > 0 {
-		return nil, ers.Wrapf(ErrInvalidSpecification,
-			"field %q has narg:\"rest\" but struct also has cmd: fields; they are incompatible",
-			restFieldName)
-	}
-
+// checkNames rejects a name or alias that two subcommands of defs share.
+func checkNames(defs []subcommandDef) error {
 	seen := map[string]string{}
 	for _, d := range defs {
 		for _, n := range append([]string{d.name}, d.aliases...) {
 			if prev, dup := seen[n]; dup {
-				return nil, ers.Wrapf(ErrInvalidSpecification,
+				return ers.Wrapf(ErrInvalidSpecification,
 					"subcommand name or alias %q of %q is already used by %q", n, d.name, prev)
 			}
 			seen[n] = d.name
 		}
 	}
-	return defs, nil
+	return nil
 }
 
 // findSubcommand returns the entry named name, or having it as an alias.
