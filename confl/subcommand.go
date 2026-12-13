@@ -388,15 +388,20 @@ func (h *helpCmd) Run(context.Context) error { return writeHelp(h.parent, h.entr
 
 func printSubcommands(w io.Writer, entries []subcommandEntry) {
 	fmt.Fprintf(w, "\nSubcommands:\n")
-	for _, e := range entries {
-		label := e.name
+	labels := make([]string, len(entries))
+	width := 16
+	for i, e := range entries {
+		labels[i] = e.name
 		if len(e.aliases) > 0 {
-			label += " (" + strings.Join(e.aliases, ", ") + ")"
+			labels[i] += " (" + strings.Join(e.aliases, ", ") + ")"
 		}
+		width = max(width, len(labels[i]))
+	}
+	for i, e := range entries {
 		if e.help != "" {
-			fmt.Fprintf(w, "  %-16s %s\n", label, e.help)
+			fmt.Fprintf(w, "  %-*s %s\n", width, labels[i], e.help)
 		} else {
-			fmt.Fprintf(w, "  %s\n", label)
+			fmt.Fprintf(w, "  %s\n", labels[i])
 		}
 	}
 }

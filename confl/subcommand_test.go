@@ -1015,3 +1015,17 @@ func Test_exitOnHelp(t *testing.T) {
 		})
 	}
 }
+
+func Test_printSubcommands_aligns_help_past_long_labels(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	printSubcommands(&out, []subcommandEntry{
+		{name: "execute", aliases: []string{"exec", "run"}, help: "execute target"},
+		{name: "help", help: "print usage"},
+		{name: "bare"},
+	})
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	assert.Equal(t, lines[1], "  execute (exec, run) execute target")
+	assert.Equal(t, lines[2], "  help                print usage")
+	assert.Equal(t, lines[3], "  bare")
+}
