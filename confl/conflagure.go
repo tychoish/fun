@@ -135,6 +135,14 @@
 // returns flag.ErrHelp, and exits the process only when the FlagSet uses
 // flag.ExitOnError.
 //
+// # Aliases and dynamic subcommands
+//
+// An alias:"a,b" tag on a cmd: field gives the subcommand alternative names,
+// as does Aliaser (a map of alias to subcommand name) on the parent struct.
+// A struct that implements Subcommander adds subcommands built at run time,
+// described by SubcommandSpec, to its cmd: fields. A name or alias used twice
+// among the subcommands of one command is ErrInvalidSpecification.
+//
 // # Composing multiple config owners
 //
 // Parse binds and parses flag.CommandLine in one call, which is only safe

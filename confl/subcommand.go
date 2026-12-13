@@ -6,10 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/tychoish/fun/erc"
 	"github.com/tychoish/fun/ers"
@@ -30,6 +32,166 @@ type subcommandEntry struct {
 	val  reflect.Value
 	fs   *flag.FlagSet
 	help string
+
+	aliases []string
+}
+
+// Aliaser is implemented by command structs that give their subcommands
+// alternative names. CommandAliases maps each alias to the name of the
+// subcommand it stands for.
+type Aliaser interface {
+	CommandAliases() map[string]string
+}
+
+// SubcommandSpec describes a subcommand built at run time. Cmd must be a
+// non-nil pointer to a struct; its flag: fields are bound like those of a
+// cmd: field, and the parsed values are written through Cmd.
+type SubcommandSpec struct {
+	Name    string
+	Help    string
+	Aliases []string
+	Cmd     Commander
+}
+
+// Subcommander is implemented by command structs that supply subcommands at
+// run time. They are combined with the struct's cmd: fields.
+type Subcommander interface {
+	Subcommands() []SubcommandSpec
+}
+
+// maxCommandDepth bounds the nesting of subcommands, which a self-referential
+// Subcommander would otherwise make endless.
+const maxCommandDepth = 32
+
+// subcommandDef is a subcommand before its flags are bound.
+type subcommandDef struct {
+	name    string
+	help    string
+	aliases []string
+	val     reflect.Value
+	dynamic bool
+}
+
+func hasSubcommands(t reflect.Type) bool {
+	if reflect.PointerTo(t).Implements(reflect.TypeFor[Subcommander]()) {
+		return true
+	}
+	for f := range t.Fields() {
+		if f.Tag.Get("cmd") != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// subcommandDefs lists the subcommands of val: its cmd: fields, then those of
+// its Subcommander. Aliases from alias: tags, Aliaser and the specs are
+// merged. It binds nothing and reports every specification error.
+func subcommandDefs(val reflect.Value) ([]subcommandDef, error) {
+	t := val.Type()
+	var restFieldName string
+	var defs []subcommandDef
+	for i := range t.NumField() {
+		field := t.Field(i)
+		if field.Tag.Get("narg") == "rest" {
+			restFieldName = field.Name
+		}
+		aliasTag, hasAlias := field.Tag.Lookup("alias")
+		name := field.Tag.Get("cmd")
+		if name == "" {
+			if hasAlias {
+				return nil, ers.Wrapf(ErrInvalidSpecification,
+					"field %q has alias: tag but no cmd: tag", field.Name)
+			}
+			continue
+		}
+		if _, hasFlag := field.Tag.Lookup("flag"); hasFlag {
+			return nil, ers.Wrapf(ErrInvalidSpecification,
+				"field %q has both flag: and cmd: tags; they are mutually exclusive",
+				field.Name)
+		}
+		if !field.IsExported() {
+			return nil, ers.Wrapf(ErrInvalidSpecification,
+				"field %q with cmd: tag must be exported", field.Name)
+		}
+		fval := val.Field(i)
+		if fval.Kind() != reflect.Struct {
+			return nil, ers.Wrapf(ErrInvalidSpecification,
+				"field %q has cmd: tag but is not a struct (got %s)",
+				field.Name, fval.Kind())
+		}
+		def := subcommandDef{name: name, help: field.Tag.Get("help"), val: fval}
+		if hasAlias {
+			for a := range splitTrimmed(aliasTag, ",") {
+				if a == "" {
+					return nil, ers.Wrapf(ErrInvalidSpecification,
+						"field %q has an empty entry in its alias: tag %q", field.Name, aliasTag)
+				}
+				def.aliases = append(def.aliases, a)
+			}
+		}
+		defs = append(defs, def)
+	}
+
+	if val.CanAddr() {
+		if sc, ok := reflect.TypeAssert[Subcommander](val.Addr()); ok {
+			for _, spec := range sc.Subcommands() {
+				if spec.Name == "" {
+					return nil, ers.Wrap(ErrInvalidSpecification, "subcommand spec has an empty name")
+				}
+				if spec.Cmd == nil {
+					return nil, ers.Wrapf(ErrInvalidSpecification, "subcommand spec %q has a nil Cmd", spec.Name)
+				}
+				cval, err := unwrapConf(spec.Cmd)
+				if err != nil {
+					return nil, ers.Wrapf(err, "subcommand spec %q", spec.Name)
+				}
+				def := subcommandDef{name: spec.Name, help: spec.Help, val: cval, dynamic: true}
+				for _, a := range spec.Aliases {
+					if a = strings.TrimSpace(a); a != "" {
+						def.aliases = append(def.aliases, a)
+					}
+				}
+				defs = append(defs, def)
+			}
+		}
+		if al, ok := reflect.TypeAssert[Aliaser](val.Addr()); ok {
+			for _, alias := range slices.Sorted(maps.Keys(al.CommandAliases())) {
+				target := al.CommandAliases()[alias]
+				i := slices.IndexFunc(defs, func(d subcommandDef) bool { return d.name == target })
+				if i < 0 {
+					return nil, ers.Wrapf(ErrInvalidSpecification,
+						"alias %q refers to unknown subcommand %q", alias, target)
+				}
+				defs[i].aliases = append(defs[i].aliases, alias)
+			}
+		}
+	}
+
+	if restFieldName != "" && len(defs) > 0 {
+		return nil, ers.Wrapf(ErrInvalidSpecification,
+			"field %q has narg:\"rest\" but struct also has cmd: fields; they are incompatible",
+			restFieldName)
+	}
+
+	seen := map[string]string{}
+	for _, d := range defs {
+		for _, n := range append([]string{d.name}, d.aliases...) {
+			if prev, dup := seen[n]; dup {
+				return nil, ers.Wrapf(ErrInvalidSpecification,
+					"subcommand name or alias %q of %q is already used by %q", n, d.name, prev)
+			}
+			seen[n] = d.name
+		}
+	}
+	return defs, nil
+}
+
+// findSubcommand returns the entry named name, or having it as an alias.
+func findSubcommand(entries []subcommandEntry, name string) int {
+	return slices.IndexFunc(entries, func(e subcommandEntry) bool {
+		return e.name == name || slices.Contains(e.aliases, name)
+	})
 }
 
 // newSubFlagSet returns the FlagSet of the subcommand name of parent, which
@@ -45,61 +207,28 @@ func newSubFlagSet(parent *flag.FlagSet, name string) *flag.FlagSet {
 // field's flags. The name of parent is the FlagSet name prefix. When there are
 // any, a help subcommand is added unless the struct declares its own.
 func collectSubcommands(val reflect.Value, parent *flag.FlagSet) ([]subcommandEntry, error) {
-	// Pre-scan for narg:"rest" fields. rest + cmd: fields are incompatible.
-	t0 := val.Type()
-	var restFieldName string
-	hasCmdField := false
-	for f := range t0.Fields() {
-		if f.Tag.Get("cmd") != "" {
-			hasCmdField = true
-		}
-		if f.Tag.Get("narg") == "rest" {
-			restFieldName = f.Name
-		}
+	defs, err := subcommandDefs(val)
+	if err != nil {
+		return nil, err
 	}
-	if restFieldName != "" && hasCmdField {
-		return nil, ers.Wrapf(ErrInvalidSpecification,
-			"field %q has narg:\"rest\" but struct also has cmd: fields; they are incompatible",
-			restFieldName)
-	}
-
 	var entries []subcommandEntry
-	t := val.Type()
-	for i := range t.NumField() {
-		field := t.Field(i)
-		fval := val.Field(i)
-
-		name := field.Tag.Get("cmd")
-		if name == "" {
-			continue
-		}
-		if _, hasFlag := field.Tag.Lookup("flag"); hasFlag {
-			return nil, ers.Wrapf(ErrInvalidSpecification,
-				"field %q has both flag: and cmd: tags; they are mutually exclusive",
-				field.Name)
-		}
-		if !field.IsExported() {
-			return nil, ers.Wrapf(ErrInvalidSpecification,
-				"field %q with cmd: tag must be exported", field.Name)
-		}
-		if fval.Kind() != reflect.Struct {
-			return nil, ers.Wrapf(ErrInvalidSpecification,
-				"field %q has cmd: tag but is not a struct (got %s)",
-				field.Name, fval.Kind())
-		}
-
-		subcmdFS := newSubFlagSet(parent, name)
-		if err := bindFlags(subcmdFS, fval, "", 1); err != nil {
+	for _, d := range defs {
+		subcmdFS := newSubFlagSet(parent, d.name)
+		if err := bindFlags(subcmdFS, d.val, "", 1); err != nil {
 			return nil, err
 		}
+		if hasSubcommands(d.val.Type()) {
+			installNestedUsage(subcmdFS, d.val)
+		}
 		entries = append(entries, subcommandEntry{
-			name: name,
-			val:  fval,
-			fs:   subcmdFS,
-			help: field.Tag.Get("help"),
+			name:    d.name,
+			val:     d.val,
+			fs:      subcmdFS,
+			help:    d.help,
+			aliases: d.aliases,
 		})
 	}
-	if len(entries) == 0 || slices.ContainsFunc(entries, func(e subcommandEntry) bool { return e.name == helpCommand }) {
+	if len(entries) == 0 || findSubcommand(entries, helpCommand) >= 0 {
 		return entries, nil
 	}
 	help := &helpCmd{parent: parent}
@@ -112,10 +241,29 @@ func collectSubcommands(val reflect.Value, parent *flag.FlagSet) ([]subcommandEn
 	return help.entries, nil
 }
 
+// installNestedUsage makes the usage of fs list the subcommands of val. They
+// are collected when the usage is printed, so nothing recurses ahead of it.
+func installNestedUsage(fs *flag.FlagSet, val reflect.Value) {
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "Usage of %s:\n", filepath.Base(fs.Name()))
+		fs.PrintDefaults()
+		if inner, err := collectSubcommands(val, fs); err == nil {
+			printSubcommands(fs.Output(), inner)
+		}
+	}
+}
+
 // validateCommanders checks that every subcommand entry implements Commander,
 // recursing into nested subcommand structs. Used by conflagureCmd/ParseCommand
 // to enforce the Commander contract at all levels.
 func validateCommanders(entries []subcommandEntry) error {
+	return validateCommandersDepth(entries, 0)
+}
+
+func validateCommandersDepth(entries []subcommandEntry, depth int) error {
+	if depth > maxCommandDepth {
+		return ers.Wrapf(ErrInvalidSpecification, "subcommands nest deeper than %d levels", maxCommandDepth)
+	}
 	for _, e := range entries {
 		addr := e.val.Addr()
 		if !addr.Type().Implements(commanderType) && !e.val.Type().Implements(commanderType) {
@@ -127,7 +275,7 @@ func validateCommanders(entries []subcommandEntry) error {
 		if err != nil {
 			return err
 		}
-		if err := validateCommanders(innerEntries); err != nil {
+		if err := validateCommandersDepth(innerEntries, depth+1); err != nil {
 			return err
 		}
 	}
@@ -149,16 +297,11 @@ func selectSubcommand(entries []subcommandEntry, remaining []string, exitOnHelp 
 	subcmdName := remaining[0]
 	subArgs := remaining[1:]
 
-	var matched *subcommandEntry
-	for i := range entries {
-		if entries[i].name == subcmdName {
-			matched = &entries[i]
-			break
-		}
-	}
-	if matched == nil {
+	mi := findSubcommand(entries, subcmdName)
+	if mi < 0 {
 		return nil, ers.Wrapf(ErrInvalidInput, "unknown subcommand %q", subcmdName)
 	}
+	matched := &entries[mi]
 
 	untilFlags := collectUntilFlags(matched.val, "")
 	if len(untilFlags) > 0 {
@@ -242,10 +385,14 @@ func (h *helpCmd) Run(context.Context) error { return writeHelp(h.parent, h.entr
 func printSubcommands(w io.Writer, entries []subcommandEntry) {
 	fmt.Fprintf(w, "\nSubcommands:\n")
 	for _, e := range entries {
+		label := e.name
+		if len(e.aliases) > 0 {
+			label += " (" + strings.Join(e.aliases, ", ") + ")"
+		}
 		if e.help != "" {
-			fmt.Fprintf(w, "  %-16s %s\n", e.name, e.help)
+			fmt.Fprintf(w, "  %-16s %s\n", label, e.help)
 		} else {
-			fmt.Fprintf(w, "  %s\n", e.name)
+			fmt.Fprintf(w, "  %s\n", label)
 		}
 	}
 }
@@ -264,7 +411,7 @@ func writeHelp(fs *flag.FlagSet, entries []subcommandEntry, names []string) erro
 		printSubcommands(fs.Output(), entries)
 		return writeEntries(fs, entries, "")
 	}
-	i := slices.IndexFunc(entries, func(e subcommandEntry) bool { return e.name == names[0] })
+	i := findSubcommand(entries, names[0])
 	if i < 0 {
 		return ers.Wrapf(ErrInvalidInput, "unknown subcommand %q", names[0])
 	}

@@ -22,7 +22,34 @@ func Validate(cfg any) error {
 	// Use a temporary FlagSet for duplicate-name detection only; no flags are
 	// actually parsed.
 	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
-	return validateStruct(fs, val, "", 0)
+	if err := validateStruct(fs, val, "", 0); err != nil {
+		return err
+	}
+	return validateSubcommands(val, 0)
+}
+
+// validateSubcommands checks the subcommand definitions of val (aliases,
+// collisions, dynamic specs) and validates the struct of each dynamic
+// subcommand. Static cmd: fields are walked by validateStruct.
+func validateSubcommands(val reflect.Value, depth int) error {
+	if depth > maxCommandDepth {
+		return ers.Wrapf(ErrInvalidSpecification, "subcommands nest deeper than %d levels", maxCommandDepth)
+	}
+	defs, err := subcommandDefs(val)
+	if err != nil {
+		return err
+	}
+	for _, d := range defs {
+		if d.dynamic {
+			if err := validateStruct(flag.NewFlagSet("validate", flag.ContinueOnError), d.val, "", depth+1); err != nil {
+				return err
+			}
+		}
+		if err := validateSubcommands(d.val, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validateStruct walks val, checking all tag constraints without registering
@@ -38,6 +65,11 @@ func validateStruct(fs *flag.FlagSet, val reflect.Value, prefix string, depth in
 	for i := range t.NumField() {
 		field := t.Field(i)
 		fval := val.Field(i)
+
+		if _, hasAlias := field.Tag.Lookup("alias"); hasAlias && field.Tag.Get("cmd") == "" {
+			return ers.Wrapf(ErrInvalidSpecification,
+				"field %q has alias: tag but no cmd: tag", field.Name)
+		}
 
 		// ── struct fields ────────────────────────────────────────────────────
 		if fval.Kind() == reflect.Struct && fval.Type() != timeTimeType {
