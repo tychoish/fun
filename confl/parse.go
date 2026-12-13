@@ -127,7 +127,7 @@ func parseAndFinalize(fs *flag.FlagSet, vals []reflect.Value, args []string) err
 	}
 
 	if err := fs.Parse(args); err != nil {
-		callWhen(errors.Is(err, flag.ErrHelp), os.Exit, 0)
+		callWhen(errors.Is(err, flag.ErrHelp) && fs.ErrorHandling() == flag.ExitOnError, os.Exit, 0)
 		return err
 	}
 

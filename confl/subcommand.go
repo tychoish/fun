@@ -137,7 +137,7 @@ func validateCommanders(entries []subcommandEntry) error {
 // selectSubcommand picks and parses the subcommand identified by remaining[0].
 // Returns the pointer-to-subcommand-struct as any, or (nil, ers.ErrNotFound)
 // when no subcommand name appears in remaining or no cmd: fields exist.
-func selectSubcommand(entries []subcommandEntry, remaining []string) (any, error) {
+func selectSubcommand(entries []subcommandEntry, remaining []string, exitOnHelp bool) (any, error) {
 	if len(entries) == 0 {
 		return nil, ers.ErrNotFound
 	}
@@ -166,7 +166,7 @@ func selectSubcommand(entries []subcommandEntry, remaining []string) (any, error
 	}
 
 	if err := matched.fs.Parse(subArgs); err != nil {
-		callWhen(errors.Is(err, flag.ErrHelp), os.Exit, 0)
+		callWhen(errors.Is(err, flag.ErrHelp) && exitOnHelp, os.Exit, 0)
 		return nil, err
 	}
 
@@ -187,7 +187,7 @@ func selectSubcommand(entries []subcommandEntry, remaining []string) (any, error
 		return nil, err
 	}
 	if len(innerEntries) > 0 {
-		inner, err := selectSubcommand(innerEntries, matched.fs.Args())
+		inner, err := selectSubcommand(innerEntries, matched.fs.Args(), exitOnHelp)
 		if err != nil && !errors.Is(err, ers.ErrNotFound) {
 			return nil, err
 		}
@@ -217,7 +217,7 @@ func dispatch(fs *flag.FlagSet, conf any, args []string) (any, error) {
 		return nil, err
 	}
 
-	result, err := selectSubcommand(entries, fs.Args())
+	result, err := selectSubcommand(entries, fs.Args(), fs.ErrorHandling() == flag.ExitOnError)
 	if err != nil {
 		if errors.Is(err, ers.ErrNotFound) {
 			return nil, erc.Join(err, ErrDispatchNoSelection)

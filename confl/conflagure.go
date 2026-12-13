@@ -130,6 +130,11 @@
 // Dispatch and ParseCommand return ErrDispatchNoSelection when the user
 // provides no subcommand name. Subcommands nest to arbitrary depth.
 //
+// Use ParseCommandArgs and DispatchArgs to parse an explicit FlagSet and
+// argument list instead of flag.CommandLine and os.Args. A help request
+// returns flag.ErrHelp, and exits the process only when the FlagSet uses
+// flag.ExitOnError.
+//
 // # Composing multiple config owners
 //
 // Parse binds and parses flag.CommandLine in one call, which is only safe
@@ -248,4 +253,18 @@ func Dispatch(cfg any) (any, error) {
 // when no subcommand is named and cfg does not implement Commander.
 func ParseCommand(cfg any) (Commander, error) {
 	return conflagureCmd(flag.CommandLine, cfg, commandLineArgs())
+}
+
+// ParseCommandArgs is ParseCommand for an explicit FlagSet and argument list.
+// It reads neither os.Args nor flag.CommandLine, so independent parses can run
+// concurrently. A help request (-help) returns flag.ErrHelp, unless fs was
+// created with flag.ExitOnError, in which case the process exits with status 0.
+func ParseCommandArgs(fs *flag.FlagSet, cfg any, args []string) (Commander, error) {
+	return conflagureCmd(fs, cfg, args)
+}
+
+// DispatchArgs is Dispatch for an explicit FlagSet and argument list, with the
+// help handling of ParseCommandArgs.
+func DispatchArgs(fs *flag.FlagSet, cfg any, args []string) (any, error) {
+	return dispatch(fs, cfg, args)
 }
