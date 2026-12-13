@@ -25,19 +25,6 @@ func Default[T comparable](input T, defaultValue T) T {
 	return input
 }
 
-// Ptr returns a pointer for the object. Useful for setting the value
-// in structs where you cannot easily create a reference (e.g. the
-// output of functions, and for constant literals.). If you pass a
-// value that is a pointer (e.x. *string), then Ptr returns
-// **string. If the input object is a nil pointer, then Ptr returns a
-// non-nil pointer to a nil pointer.
-//
-// Deprecated: use the builtin new(expr) instead, which does the same
-// thing without a function call.
-//
-//go:fix inline
-func Ptr[T any](in T) *T { return new(in) }
-
 // DerefOk takes a pointer to an value and returns the concrete type for
 // that pointer. If the pointer is nil, DerefOk returns the zero value
 // for that type. The boolean value indicates if the zero value

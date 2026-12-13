@@ -9,7 +9,7 @@ import (
 	"github.com/tychoish/fun/internal"
 )
 
-func TestPtr(t *testing.T) {
+func TestDeref(t *testing.T) {
 	out := new(123)
 	assert.True(t, out != nil)
 	check.Equal(t, *out, 123)
