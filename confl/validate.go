@@ -19,13 +19,18 @@ func Validate(cfg any) error {
 	if err != nil {
 		return err
 	}
-	// Use a temporary FlagSet for duplicate-name detection only; no flags are
-	// actually parsed.
-	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
-	if err := validateStruct(fs, val, "", 0); err != nil {
+	// Subcommands first: it rejects malformed cmd: fields, which validateStruct
+	// would otherwise walk.
+	if err := validateSubcommands(val, 0); err != nil {
 		return err
 	}
-	return validateSubcommands(val, 0)
+	// Use a temporary FlagSet for duplicate-name detection only; no flags are
+	// actually parsed.
+	return validateStruct(newValidateFlagSet(), val, "", 0)
+}
+
+func newValidateFlagSet() *flag.FlagSet {
+	return flag.NewFlagSet("validate", flag.ContinueOnError)
 }
 
 // validateSubcommands checks the subcommand definitions of val (aliases,
@@ -41,7 +46,7 @@ func validateSubcommands(val reflect.Value, depth int) error {
 	}
 	for _, d := range defs {
 		if d.dynamic {
-			if err := validateStruct(flag.NewFlagSet("validate", flag.ContinueOnError), d.val, "", depth+1); err != nil {
+			if err := validateStruct(newValidateFlagSet(), d.val, "", depth+1); err != nil {
 				return err
 			}
 		}
@@ -58,27 +63,17 @@ func validateSubcommands(val reflect.Value, depth int) error {
 func validateStruct(fs *flag.FlagSet, val reflect.Value, prefix string, depth int) error {
 	t := val.Type()
 
-	// Track narg:"rest" fields and whether any cmd: fields exist at this level.
 	var restFieldName string
-	hasCmdField := false
 
 	for i := range t.NumField() {
 		field := t.Field(i)
 		fval := val.Field(i)
 
-		if _, hasAlias := field.Tag.Lookup("alias"); hasAlias && field.Tag.Get("cmd") == "" {
-			return ers.Wrapf(ErrInvalidSpecification,
-				"field %q has alias: tag but no cmd: tag", field.Name)
-		}
-
 		// ── struct fields ────────────────────────────────────────────────────
 		if fval.Kind() == reflect.Struct && fval.Type() != timeTimeType {
-			isCmd, handled, err := validateStructField(fs, field, fval, prefix, depth)
+			handled, err := validateStructField(fs, field, fval, prefix, depth)
 			if err != nil {
 				return err
-			}
-			if isCmd {
-				hasCmdField = true
 			}
 			if handled {
 				continue
@@ -192,52 +187,29 @@ func validateStruct(fs *flag.FlagSet, val reflect.Value, prefix string, depth in
 		}
 	}
 
-	// narg:"rest" is incompatible with cmd: fields at the same struct level.
-	if restFieldName != "" && hasCmdField {
-		return ers.Wrapf(ErrInvalidSpecification,
-			"field %q has narg:\"rest\" but struct also has cmd: fields; they are incompatible",
-			restFieldName)
-	}
-
 	return nil
 }
 
 // validateStructField handles a struct-kinded field during validateStruct
-// traversal. Returns (hasCmdField, handled, err):
-//   - hasCmdField: true when a cmd: tag was found on this field
-//   - handled: true when the caller should continue to the next field
-//   - err: non-nil on a validation failure
-func validateStructField(fs *flag.FlagSet, field reflect.StructField, fval reflect.Value, prefix string, depth int) (hasCmdField, handled bool, err error) {
-	cmdName := field.Tag.Get("cmd")
-	if cmdName != "" {
-		if !field.IsExported() {
-			return false, false, ers.Wrapf(ErrInvalidSpecification,
-				"field %q with cmd: tag must be exported", field.Name)
-		}
-		if _, hasFlag := field.Tag.Lookup("flag"); hasFlag {
-			return false, false, ers.Wrapf(ErrInvalidSpecification,
-				"field %q has both flag: and cmd: tags; they are mutually exclusive",
-				field.Name)
-		}
-		// Use a fresh FlagSet per subcommand so duplicate-name detection is
-		// scoped to the subcommand's own flag namespace.
-		subFS := flag.NewFlagSet("validate", flag.ContinueOnError)
-		if err := validateStruct(subFS, fval, "", depth+1); err != nil {
-			return false, false, err
-		}
-		return true, true, nil
+// traversal. It reports whether the caller should continue to the next field.
+// The tags of a cmd: field are checked by validateSubcommands; here its flags
+// are validated against a FlagSet of their own, so duplicate detection is scoped
+// to the subcommand.
+func validateStructField(fs *flag.FlagSet, field reflect.StructField, fval reflect.Value, prefix string, depth int) (handled bool, err error) {
+	if field.Tag.Get("cmd") != "" {
+		return true, validateStruct(newValidateFlagSet(), fval, "", depth+1)
 	}
 	if !field.IsExported() {
-		return false, true, validateStruct(fs, fval, prefix, depth)
+		return true, validateStruct(fs, fval, prefix, depth)
 	}
 	if _, ok := reflect.TypeAssert[flag.Value](fval.Addr()); ok {
-		return false, false, nil // treat as leaf
+		return false, nil // treat as leaf
 	}
 	childPrefix := prefix
 	if ns := field.Tag.Get("flag"); ns != "" && !field.Anonymous {
 		childPrefix = strut.JOIN.WithConcat().Strings(prefix, ns, ".")
 	}
-	return false, true, validateStruct(fs, fval, childPrefix, depth)
+	return true, validateStruct(fs, fval, childPrefix, depth)
 }
 
 // validateDefault checks that defStr can be parsed for the type of ptr.
