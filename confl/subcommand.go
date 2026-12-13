@@ -291,11 +291,8 @@ func collectSubcommands(val reflect.Value, parent *flag.FlagSet) ([]subcommandEn
 // are collected when the usage is printed, so nothing recurses ahead of it.
 func installNestedUsage(fs *flag.FlagSet, val reflect.Value) {
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage of %s:\n", filepath.Base(fs.Name()))
-		fs.PrintDefaults()
-		if inner, err := collectSubcommands(val, fs); err == nil {
-			printSubcommands(fs.Output(), inner)
-		}
+		inner, _ := collectSubcommands(val, fs) // a malformed child lists no subcommands
+		printUsage(fs, inner)
 	}
 }
 
@@ -433,6 +430,14 @@ type helpCmd struct {
 
 func (h *helpCmd) Run(context.Context) error { return writeHelp(h.parent, h.entries, h.Topics) }
 
+// printUsage prints the flags of fs and then entries. Program names are base
+// names, so the output is the same wherever the binary ran.
+func printUsage(fs *flag.FlagSet, entries []subcommandEntry) {
+	fmt.Fprintf(fs.Output(), "Usage of %s:\n", filepath.Base(fs.Name()))
+	fs.PrintDefaults()
+	printSubcommands(fs.Output(), entries)
+}
+
 func printSubcommands(w io.Writer, entries []subcommandEntry) {
 	fmt.Fprintf(w, "\nSubcommands:\n")
 	labels := make([]string, len(entries))
@@ -462,9 +467,7 @@ func printSubcommands(w io.Writer, entries []subcommandEntry) {
 // fs.Usage, whose default names the full path.
 func writeHelp(fs *flag.FlagSet, entries []subcommandEntry, names []string) error {
 	if len(names) == 0 {
-		fmt.Fprintf(fs.Output(), "Usage of %s:\n", filepath.Base(fs.Name()))
-		fs.PrintDefaults()
-		printSubcommands(fs.Output(), entries)
+		printUsage(fs, entries)
 		return writeEntries(fs, entries, "")
 	}
 	i := findSubcommand(entries, names[0])
@@ -531,15 +534,13 @@ func ParseCommandArgs(fs *flag.FlagSet, conf any, args []string) (Commander, err
 	}
 
 	if len(entries) > 0 {
-		origUsage := fs.Usage
-		fs.Usage = func() {
-			if origUsage != nil {
+		if origUsage := fs.Usage; origUsage != nil {
+			fs.Usage = func() {
 				origUsage()
-			} else {
-				fmt.Fprintf(fs.Output(), "Usage of %s:\n", fs.Name())
-				fs.PrintDefaults()
+				printSubcommands(fs.Output(), entries)
 			}
-			printSubcommands(fs.Output(), entries)
+		} else {
+			fs.Usage = func() { printUsage(fs, entries) }
 		}
 	}
 
