@@ -827,7 +827,7 @@ func Test_Subcommander_mixed(t *testing.T) {
 	assert.NotError(t, Validate(c))
 }
 
-// extraPlain supplies dynamic subcommands and has no Aliaser.
+// extraPlain supplies dynamic subcommands and has no AliasResolver.
 type extraPlain struct {
 	spec []SubcommandSpec
 }

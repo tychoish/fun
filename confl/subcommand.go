@@ -36,10 +36,10 @@ type subcommandEntry struct {
 	aliases []string
 }
 
-// Aliaser is implemented by command structs that give their subcommands
+// AliasResolver is implemented by command structs that give their subcommands
 // alternative names. CommandAliases maps each alias to the name of the
 // subcommand it stands for.
-type Aliaser interface {
+type AliasResolver interface {
 	CommandAliases() map[string]string
 }
 
@@ -88,7 +88,7 @@ func hasSubcommands(t reflect.Type) bool {
 }
 
 // subcommandDefs lists the subcommands of val: its cmd: fields, then those of
-// its Subcommander. Aliases from alias: tags, Aliaser and the specs are
+// its Subcommander. Aliases from alias: tags, AliasResolver and the specs are
 // merged. It binds nothing and reports every specification error.
 func subcommandDefs(val reflect.Value) ([]subcommandDef, error) {
 	t := val.Type()
@@ -158,7 +158,7 @@ func subcommandDefs(val reflect.Value) ([]subcommandDef, error) {
 				defs = append(defs, def)
 			}
 		}
-		if al, ok := reflect.TypeAssert[Aliaser](val.Addr()); ok {
+		if al, ok := reflect.TypeAssert[AliasResolver](val.Addr()); ok {
 			aliases := al.CommandAliases()
 			for _, alias := range slices.Sorted(maps.Keys(aliases)) {
 				target := aliases[alias]

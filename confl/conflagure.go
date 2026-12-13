@@ -139,7 +139,7 @@
 // # Aliases and dynamic subcommands
 //
 // An alias:"a,b" tag on a cmd: field gives the subcommand alternative names,
-// as does Aliaser (a map of alias to subcommand name) on the parent struct.
+// as does AliasResolver (a map of alias to subcommand name) on the parent struct.
 // Aliases select the subcommand in "prog alias" and "prog help alias", and
 // usage lists them as "name (a, b)". A name or alias used twice among the
 // subcommands of one command is ErrInvalidSpecification.
